@@ -397,6 +397,11 @@ const DismissableLayer = /* @__PURE__ */ React.forwardRef<
           onPointerDownCapture={composeEventHandlers(
             props.onPointerDownCapture,
             pointerDownOutside.onPointerDownCapture,
+            // Track presses inside the layer even if their default was prevented,
+            // otherwise they are treated as outside presses.
+            //
+            // See https://github.com/radix-ui/primitives/issues/4489
+            { checkForDefaultPrevented: false },
           )}
         />
       </ParentLayerContext.Provider>
@@ -550,7 +555,9 @@ function usePointerDownOutside(
     shouldHandlePointerDownOutside = IS_TRUE,
   } = args;
   const handlePointerDownOutside = useCallbackRef(onPointerDownOutside) as EventListener;
-  const isPointerInsideReactTreeRef = React.useRef(false);
+  // Store the event rather than a boolean so that a press that never reaches the
+  // document listener can't affect how the next one is handled.
+  const pointerDownInsideReactTreeRef = React.useRef<Event | null>(null);
   const isPointerDownOutsideRef = React.useRef(false);
   const interceptedOutsideInteractionEventsRef = React.useRef<Map<string, boolean>>(new Map());
   const handleClickRef = React.useRef((_event: Event) => {});
@@ -603,11 +610,12 @@ function usePointerDownOutside(
 
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.composedPath()[0] ?? event.target;
-      if (target && !isPointerInsideReactTreeRef.current) {
+      const isPointerInsideReactTree = pointerDownInsideReactTreeRef.current === event;
+      pointerDownInsideReactTreeRef.current = null;
+      if (target && !isPointerInsideReactTree) {
         if (!shouldHandlePointerDownOutside(event)) {
           ownerDocument.removeEventListener('click', handleClickRef.current);
           resetOutsideInteraction();
-          isPointerInsideReactTreeRef.current = false;
           return;
         }
 
@@ -689,7 +697,6 @@ function usePointerDownOutside(
         ownerDocument.removeEventListener('click', handleClickRef.current);
         resetOutsideInteraction();
       }
-      isPointerInsideReactTreeRef.current = false;
     };
 
     // A canceled pointer never raises a `click`, so stop waiting for one.
@@ -765,7 +772,9 @@ function usePointerDownOutside(
 
   return {
     // ensures we check React component tree (not just DOM tree)
-    onPointerDownCapture: () => (isPointerInsideReactTreeRef.current = true),
+    onPointerDownCapture: (event: React.PointerEvent) => {
+      pointerDownInsideReactTreeRef.current = event.nativeEvent;
+    },
   };
 }
 

@@ -113,6 +113,41 @@ describe('DismissableLayer', () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
+  it('does not dismiss on pointer down inside when a capture listener prevents its default', async () => {
+    const onDismiss = vi.fn();
+    const preventDefault = (event: Event) => event.preventDefault();
+
+    renderDismissableLayer({ onDismiss });
+    await waitForDocumentPointerDownListener();
+
+    document.addEventListener('pointerdown', preventDefault, { capture: true });
+    try {
+      fireEvent.pointerDown(screen.getByText('inside'));
+      expect(onDismiss).not.toHaveBeenCalled();
+
+      fireEvent.pointerDown(screen.getByText('outside'));
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('pointerdown', preventDefault, { capture: true });
+    }
+  });
+
+  it('dismisses on the first pointer down outside after a pointer down inside stops propagation', async () => {
+    const onDismiss = vi.fn();
+
+    renderDismissableLayer({ onDismiss });
+    await waitForDocumentPointerDownListener();
+
+    const inside = screen.getByText('inside');
+    inside.addEventListener('pointerdown', (event) => event.stopPropagation());
+
+    fireEvent.pointerDown(inside);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(screen.getByText('outside'));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
   it('does not dismiss when pointer down outside is prevented', async () => {
     const onDismiss = vi.fn();
 
